@@ -1,0 +1,48 @@
+name: Spring
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    env_file:
+      - mysql_env.env
+    volumes:
+      - ./mysql_data:/var/lib/mysql
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: pma
+    restart: unless-stopped
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+    ports:
+      - "8081:80"
+    depends_on:
+      - mysql
+
+  apache2:
+    image: httpd:latest
+    container_name: httpd
+    restart: unless-stopped
+    ports: 
+      - "8082:80"
+    volumes:
+      - ./http_data:/usr/local/apache2/htdocs/
+
+  springapp:
+    image: springapp
+    container_name: springapp
+    restart: unless-stopped
+    ports: 
+      - "8080:8080"
+    env_file:
+      - spring_env.env
+    depends_on:
+      - mysql
+
+volumes:
+  mysql_data:
+  http_data:
