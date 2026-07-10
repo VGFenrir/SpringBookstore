@@ -1,0 +1,7 @@
+org\example\repositories\implementation\CartsRepoAdapter.class
+org\example\models\Order.class
+org\example\repositories\JPA\CartsJpaRepo.class
+org\example\repositories\OrdersRepo.class
+org\example\repositories\implementation\OrdersRepoAdapter.class
+org\example\repositories\JPA\OrdersJpaRepo.class
+org\example\services\OrderManagementService.class
