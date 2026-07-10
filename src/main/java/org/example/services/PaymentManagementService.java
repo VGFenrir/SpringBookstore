@@ -23,6 +23,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -32,6 +34,7 @@ public class PaymentManagementService {
     private final OrdersRepo ordersRepo;
     private final PaymentsRepo paymentsRepo;
     private final OrderItemsRepo orderItemsRepo;
+    private final BookManagementService bookManagementService;
 
     @Value("${stripe.api-key}")
     private String apiKey;
@@ -105,10 +108,19 @@ public class PaymentManagementService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Bad Stripe webhook signature");
         }
 
-        if(!"checkout.session.completed".equals(event.getType())){
-            return;
+        switch(event.getType()){
+            case "checkout.session.completed":
+                handlePaymentSuccess(event);
+                break;
+            case "checkout.session.expired":
+                handlePaymentExpired(event);
+                break;
+            default:
+                return;
         }
+    }
 
+    private void handlePaymentSuccess(Event event){
         Session session;
 
         if(event.getDataObjectDeserializer().getObject().isPresent()){
@@ -133,5 +145,45 @@ public class PaymentManagementService {
         ordersRepo.updateOrderStatus(payment.getOrder().getId(),OrderStatus.PAID);
         payment.setPaidAt(LocalDateTime.now().toString());
         paymentsRepo.save(payment);
+    }
+
+    private void handlePaymentExpired(Event event){
+        Session session;
+
+        if(event.getDataObjectDeserializer().getObject().isPresent()){
+            session = (Session) event.getDataObjectDeserializer().getObject().get();
+        }
+        else{
+            try {
+                session = (Session) event.getDataObjectDeserializer().deserializeUnsafe();
+            }
+            catch(EventDataObjectDeserializationException e){
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Cannot read Stripe session");
+            }
+        }
+        String stripeSessionId = session.getId();
+
+        Payment payment = paymentsRepo.findByStripeSessionId(stripeSessionId).orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Cannot find payment associated with Stripe session"));
+
+        if(payment.getStatus() != PaymentStatus.PENDING){
+            return;
+        }
+        payment.setStatus(PaymentStatus.FAILED);
+        ordersRepo.updateOrderStatus(payment.getOrder().getId(),OrderStatus.FAILED);
+        paymentsRepo.save(payment);
+
+
+        List<OrderItemInfo> orderItems = orderItemsRepo.findByOrderId(payment.getOrder().getId());
+        List<String> booksIds = new ArrayList<>();
+        for(OrderItemInfo orderItem: orderItems){
+            booksIds.add(orderItem.bookId());
+        }
+        List<Book> books = bookManagementService.getAllById(booksIds);
+        Map<String,Book> bookMap = books.stream().collect(Collectors.toMap(Book::getId, book -> book));
+
+        for(OrderItemInfo orderItemInfo: orderItems) {
+            Book book = bookMap.get(orderItemInfo.bookId());
+            if(book != null) book.setStock(book.getStock() + orderItemInfo.quantity());
+        }
     }
 }
